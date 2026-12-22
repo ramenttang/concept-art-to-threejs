@@ -14,6 +14,8 @@
 
 ## kit.js 요약
 
+단면 연결·굽은 기둥·곡선 배치나 공통 스타일이 필요할 때만 [추가 함수와 예제](forms.md)를 본다.
+
 ```js
 import { rng, materials, mat, group, part, mesh, box, cyl, sphere, lathe, extrude, tube,
          blob, displace, terrain, gradient, scatter, onBase, finalize, stats, THREE } from '../lib/kit.js';

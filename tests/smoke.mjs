@@ -5,6 +5,7 @@ import { mkdtemp, cp, readFile, readdir, rm, stat, unlink, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { forms } from './forms.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const skillFile = 'concept-art-to-threejs';
@@ -133,6 +134,8 @@ try {
   manifest.assets[0] = { id: testId, dims: dims[testId][0], triBudget: dims[testId][1], variants: 2 };
   await saveManifest();
   console.log('PASS: absent and malformed scene distinguished; nondeterministic color, transform and vertices, and oversized/overbudget variants rejected');
+
+  await forms({ project, manifest, saveManifest, cmd, glbMeta });
 
   if (wantsBrowser) {
     cmd('shots', ['--inspect', '--id', 'barrel', '--width', '280', '--height', '220']);

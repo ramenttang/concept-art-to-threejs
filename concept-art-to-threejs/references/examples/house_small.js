@@ -1,8 +1,10 @@
-import { rng, materials, group, part, box, extrude, finalize } from '../lib/kit.js';
+import { rng, modeling, group, part, extrude, finalize } from '../lib/kit.js';
+
+export const styleControls = { bevelRatio: 0, exaggeration: 1 };
 
 export function build({ seed = 1, variant = 0, palette = {}, style = {} } = {}) {
   const r = rng(seed);
-  const M = materials(style);
+  const { M, box, exaggeration } = modeling(style);
   const wall = M(palette.wall ?? '#e8d9b8');
   const trim = M(palette.trim ?? '#5c3a26');
   const roof = M(palette.roofRed ?? '#b5483a');
@@ -17,7 +19,7 @@ export function build({ seed = 1, variant = 0, palette = {}, style = {} } = {}) 
   part(root, box(W, H, D), wall, 'walls', { pos: [0, base, 0] });
 
   // gable roof: extrude a triangle along X (outline in the ZY plane, rotated)
-  const over = 0.35, rise = W * 0.45;
+  const over = 0.35, rise = W * 0.45 * exaggeration;
   const half = D / 2 + over;
   const roofGeo = extrude([[-half, 0], [half, 0], [0, rise]], W + over * 2, { bevel: 0.03 });
   part(root, roofGeo, roof, 'roof', { pos: [0, base + H - 0.05, 0], rot: [0, Math.PI / 2, 0] });

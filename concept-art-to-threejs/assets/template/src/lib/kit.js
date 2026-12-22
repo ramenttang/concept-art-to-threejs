@@ -6,6 +6,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export { THREE };
+export { taperedBox, loft, irregularPrism, sweep, bentCylinder, arrayAlongCurve } from './forms.js';
+export { displace as vertexNoise };
 
 // ---------------------------------------------------------------- random
 /** Seeded RNG (mulberry32). Same seed -> same asset, always. */
@@ -90,7 +92,27 @@ export function mat(color, opts = {}) {
 }
 /** Material factory bound to the project style (flatShading etc.). Use inside build(). */
 export function materials(style = {}) {
-  return (color, opts = {}) => mat(color, { flat: style.flatShading, ...opts });
+  const { flatShading = style.flatShading, roughness, metalness } = style.material ?? {};
+  for (const [name, value] of Object.entries({ roughness, metalness })) {
+    if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1)) {
+      throw new Error(`style.material.${name} must be in [0,1]`);
+    }
+  }
+  if (flatShading !== undefined && typeof flatShading !== 'boolean') throw new Error('flatShading must be boolean');
+  return (color, opts = {}) => mat(color, { flat: flatShading, roughness, metalness, ...opts });
+}
+
+/** Opt in per asset. Explicit primitive options override project defaults. */
+export function modeling(style = {}) {
+  const { bevelRatio = 0, radialSegments = 12, exaggeration = 1 } = style.geometry ?? {};
+  if (!Number.isFinite(bevelRatio) || bevelRatio < 0 || bevelRatio > 0.5) throw new Error('bevelRatio must be in [0,0.5]');
+  if (!Number.isSafeInteger(radialSegments) || radialSegments < 3 || radialSegments > 128) throw new Error('radialSegments must be 3..128');
+  if (!Number.isFinite(exaggeration) || exaggeration <= 0) throw new Error('exaggeration must be positive');
+  return {
+    M: materials(style), exaggeration, radialSegments,
+    box: (w, h, d, opts) => box(w, h, d, { r: Math.min(w, h, d) * bevelRatio, ...opts }),
+    cyl: (top, base, h, seg = radialSegments, opts) => cyl(top, base, h, seg, opts),
+  };
 }
 
 // ---------------------------------------------------------------- meshes
@@ -131,6 +153,9 @@ export function onBase(geo) {
 export function box(w, h, d, { r = 0, seg = 2 } = {}) {
   const g = r > 0 ? new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2, h / 2, d / 2)) : new THREE.BoxGeometry(w, h, d);
   return onBase(g);
+}
+export function roundedBox(w, h, d, { radius = Math.min(w, h, d) * 0.1, seg = 2 } = {}) {
+  return box(w, h, d, { r: radius, seg });
 }
 /** Cylinder / cone frustum, base at y = 0. */
 export function cyl(rTop, rBottom, h, seg = 12, { open = false } = {}) {
