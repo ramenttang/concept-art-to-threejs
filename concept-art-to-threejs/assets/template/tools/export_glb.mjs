@@ -4,11 +4,12 @@
 //   node tools/export_glb.mjs --variants      also exports/<id>_v<n>.glb
 //   node tools/export_glb.mjs --scene         also exports/scene.glb (all scene.json instances)
 //   node tools/export_glb.mjs --gltf          .gltf (JSON, embedded buffers) instead of .glb
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, lstat, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { ROOT, buildAsset, loadManifest, loadScene, parseArgs } from './_load.mjs';
+import { buildOptions, place, requireVisibleMesh } from '../src/lib/scene-definition.js';
 import { stats } from '../src/lib/kit.js';
 
 // GLTFExporter uses FileReader to turn Blobs into ArrayBuffers / data URLs. Node has Blob but not FileReader.
@@ -26,46 +27,79 @@ if (typeof globalThis.FileReader === 'undefined') {
 
 const args = parseArgs();
 const manifest = await loadManifest();
-const scene = args.scene ? await loadScene().catch((e) => {
-  console.error(e.message);
-  process.exit(1);
-}) : null;
 const OUT = join(ROOT, 'exports');
-await mkdir(OUT, { recursive: true });
 const exporter = new GLTFExporter();
 const ext = args.gltf ? 'gltf' : 'glb';
 
-async function save(obj, name) {
-  const res = await exporter.parseAsync(obj, { binary: !args.gltf, onlyVisible: true });
-  const data = args.gltf ? JSON.stringify(res) : Buffer.from(res);
-  const file = join(OUT, `${name}.${ext}`);
-  await writeFile(file, data);
-  const s = stats(obj);
-  console.log(`  exports/${name}.${ext}  ${(data.length / 1024).toFixed(1)} KB  ${s.triangles} tris  ${s.size.map((v) => v.toFixed(2)).join('x')} m`);
+function planExports(scene) {
+  const assets = new Map(manifest.assets.map((a) => [a.id, a]));
+  if (args.id && !assets.has(args.id)) throw new Error(`no asset "${args.id}"`);
+  const plan = new Map();
+  function add(name, build) {
+    const file = `${name}.${ext}`;
+    if (plan.has(file)) throw new Error(`output collision: ${file}`);
+    plan.set(file, build);
+  }
+  for (const a of assets.values()) {
+    buildOptions(a);
+    // Reserve names across separate --id, --variants and --scene runs too.
+    const match = a.id.match(/^(.+)_v([1-9]\d*)$/);
+    if (a.id === 'scene' || (match && Number(match[2]) < (assets.get(match[1])?.variants ?? 1))) {
+      throw new Error(`output collision: rename asset "${a.id}" (reserved output name)`);
+    }
+    if (args.id && args.id !== a.id) continue;
+    add(a.id, () => buildAsset(manifest, a));
+    if (args.variants) {
+      for (let variant = 1; variant < (a.variants ?? 1); variant++) {
+        add(`${a.id}_v${variant}`, () => buildAsset(manifest, a, { variant }));
+      }
+    }
+  }
+  if (scene) {
+    if (!scene.instances?.length) throw new Error('scene.json: no instances to export');
+    add('scene', async () => {
+      const root = new THREE.Group();
+      root.name = manifest.project || 'scene';
+      for (const [i, inst] of scene.instances.entries()) {
+        const obj = await buildAsset(manifest, assets.get(inst.asset), inst);
+        requireVisibleMesh(obj, `scene.json instances[${i}] ${inst.asset}`);
+        root.add(place(obj, inst));
+      }
+      return root;
+    });
+  }
+  return plan;
 }
 
-const targets = args.id ? manifest.assets.filter((a) => a.id === args.id) : manifest.assets;
-if (args.id && !targets.length) { console.error(`no asset "${args.id}"`); process.exit(1); }
-let failed = false;
-for (const a of targets) {
-  try {
-    await save(await buildAsset(manifest, a), a.id);
-    if (args.variants) for (let v = 1; v < (a.variants ?? 1); v++) await save(await buildAsset(manifest, a, { seed: 1 + v, variant: v }), `${a.id}_v${v}`);
-  } catch (e) { failed = true; console.error(`  ${a.id}: ${e.message}`); }
-}
-if (scene) {
-  const root = new THREE.Group();
-  root.name = manifest.project || 'scene';
-  for (const inst of scene.instances || []) {
-    const a = manifest.assets.find((x) => x.id === inst.asset);
-    if (!a) { console.error(`  scene: unknown asset ${inst.asset}`); failed = true; continue; }
-    const obj = await buildAsset(manifest, a, { seed: inst.seed ?? 1, variant: inst.variant ?? 0 });
-    obj.position.fromArray(inst.pos ?? [0, 0, 0]);
-    obj.rotation.y = THREE.MathUtils.degToRad(inst.rotY ?? 0);
-    const sc = inst.scale ?? 1;
-    Array.isArray(sc) ? obj.scale.fromArray(sc) : obj.scale.setScalar(sc);
-    root.add(obj);
+async function exportAll() {
+  const plan = planExports(args.scene ? await loadScene(manifest) : null);
+  await mkdir(OUT, { recursive: true });
+  for (const file of plan.keys()) {
+    const prior = await lstat(join(OUT, file)).catch((e) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
+    if (prior && !prior.isFile()) throw new Error(`exports/${file} is not a file`);
   }
-  await save(root, 'scene');
+  // Stage on the same filesystem. A build or serialization failure publishes nothing.
+  const stage = await mkdtemp(join(OUT, '.pending-'));
+  try {
+    const messages = [];
+    for (const [file, build] of plan) {
+      const obj = await build();
+      requireVisibleMesh(obj, file);
+      const s = stats(obj);
+      if (!s.triangles || !s.size.every(Number.isFinite)) throw new Error(`${file}: invalid or empty geometry`);
+      const res = await exporter.parseAsync(obj, { binary: !args.gltf, onlyVisible: true });
+      const data = args.gltf ? JSON.stringify(res) : Buffer.from(res);
+      await writeFile(join(stage, file), data);
+      messages.push(`  exports/${file}  ${(data.length / 1024).toFixed(1)} KB  ${s.triangles} tris  ${s.size.map((v) => v.toFixed(2)).join('x')} m`);
+    }
+    for (const file of plan.keys()) await rename(join(stage, file), join(OUT, file));
+    for (const message of messages) console.log(message);
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
 }
-process.exit(failed ? 1 : 0);
+
+try { await exportAll(); }
+catch (e) { console.error(e.message); process.exitCode = 1; }

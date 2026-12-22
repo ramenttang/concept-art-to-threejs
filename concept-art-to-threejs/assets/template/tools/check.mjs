@@ -3,6 +3,8 @@
 //   node tools/check.mjs --id tree  one asset
 //   node tools/check.mjs --json     machine-readable
 // Exit code 1 when any FAIL.
+import { spatialWarnings } from '../src/lib/spatial.js';
+import { place } from '../src/lib/scene-definition.js';
 import { isDeepStrictEqual } from 'node:util';
 import { snapshotAsset } from './_snapshot.mjs';
 import { stats } from '../src/lib/kit.js';
@@ -67,7 +69,7 @@ function checkGeometry(a, obj, r) {
 }
 
 async function checkBuild(asset, variant, result) {
-  const settings = { seed: 1 + variant, variant }; // Same as viewer and --variants export.
+  const settings = { variant };
   try {
     const obj = await buildAsset(manifest, asset, settings);
     checkGeometry(asset, obj, result);
@@ -109,8 +111,15 @@ if (!args.id) {
   for (const f of files) if (!ids.has(f)) project.warn.push(`src/assets/${f}.js is not registered in assets.json`);
   for (const a of manifest.assets) if (!a.module && !files.includes(a.id)) project.fail.push(`asset "${a.id}" has no src/assets/${a.id}.js`);
   try {
-    const scene = await loadScene();
-    for (const inst of scene.instances || []) if (!ids.has(inst.asset)) project.fail.push(`scene.json uses unknown asset "${inst.asset}"`);
+    const scene = await loadScene(manifest);
+    if (args.spatial) {
+      const objects = [];
+      for (const inst of scene.instances ?? []) {
+        const asset = manifest.assets.find((a) => a.id === inst.asset);
+        objects.push(place(await buildAsset(manifest, asset, inst), inst));
+      }
+      project.warn.push(...spatialWarnings(scene, objects));
+    }
     for (const a of manifest.assets) if (!(scene.instances || []).some((i) => i.asset === a.id)) project.warn.push(`asset "${a.id}" is not placed in scene.json`);
   } catch (e) {
     project.fail.push(e.message);
@@ -122,6 +131,7 @@ if (args.json) {
   console.log(JSON.stringify({ ok: !failed, assets: results, project }, null, 2));
 } else {
   for (const r of results) {
+    if (args.brief && !r.fail.length && !r.warn.length) continue;
     const tag = r.fail.length ? 'FAIL' : r.warn.length ? 'WARN' : ' OK ';
     const s = r.stats;
     console.log(`[${tag}] ${r.id}${s ? `  ${s.size.map((v) => v.toFixed(2)).join('x')} m  ${s.triangles} tris  ${s.meshes} meshes  ${s.materials} mats` : ''}`);
@@ -131,6 +141,7 @@ if (args.json) {
   for (const m of project.fail) console.log(`[FAIL] project: ${m}`);
   for (const m of project.warn) console.log(`[WARN] project: ${m}`);
   if (!results.length) console.log('assets.json has no assets.');
+  else if (args.brief) console.log(`${results.length} assets checked, ${results.filter((r) => r.fail.length).length} failed`);
   console.log(failed ? '\nResult: FAIL' : '\nResult: OK');
 }
 process.exit(failed ? 1 : 0);

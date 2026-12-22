@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { stats } from './lib/kit.js';
-import { parseScene } from './lib/scene-definition.js';
+import { parseScene, buildOptions, place, requireVisibleMesh } from './lib/scene-definition.js';
 
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
@@ -16,6 +16,7 @@ const inspectFrame = savedFrame?.length === 4 && savedFrame.every(Number.isFinit
 if (SHOT) document.body.classList.add('shot');
 const $ = (id) => document.getElementById(id);
 const errors = [];
+let reloadError = '';
 window.__errors = errors;
 window.__ready = false;
 
@@ -57,7 +58,7 @@ async function loadJSON(path, { missing, parse = JSON.parse } = {}) {
   const text = (await r.text()).replace(/^\uFEFF/, '');
   try { return parse(text); } catch (e) { throw new Error(`${path}: ${e.message}`); }
 }
-const loadSceneDefinition = () => loadJSON('scene.json', { missing: { instances: [] }, parse: parseScene });
+const loadSceneDefinition = (data) => loadJSON('scene.json', { missing: { instances: [] }, parse: (text) => parseScene(text, data) });
 
 function setupLights() {
   if (INSPECT) {
@@ -91,13 +92,15 @@ function setupLights() {
 // ------------------------------------------------------------ asset loading
 const assetById = (id) => manifest.assets.find((a) => a.id === id);
 const paletteFor = (a) => ({ ...(manifest.palette || {}), ...(a.colors || {}) });
-async function buildAsset(asset, { seed = 1, variant = 0 } = {}) {
+async function buildAsset(asset, options = {}) {
   try {
+    const { seed, variant } = buildOptions(asset, options);
     const path = asset.module || `src/assets/${asset.id}.js`;
     const mod = await import(new URL(`../${path}`, import.meta.url).href + `?v=${state.stamp}`);
     if (typeof mod.build !== 'function') throw new Error('module has no build() export');
     const obj = await mod.build({ seed, variant, palette: paletteFor(asset), style: manifest.style || {}, asset });
     if (!obj?.isObject3D) throw new Error('build() did not return an Object3D');
+    requireVisibleMesh(obj, asset.id);
     obj.name ||= asset.id;
     obj.userData.assetId = asset.id;
     return obj;
@@ -214,7 +217,7 @@ async function showAsset(id) {
       errors.push(`invalid variant ${inspectVariant} for ${a.id}`);
       return;
     }
-    const obj = await buildAsset(a, { seed: 1 + inspectVariant, variant: inspectVariant });
+    const obj = await buildAsset(a, { variant: inspectVariant });
     content.add(obj);
     current = obj;
     $('info').textContent = describe(a, obj);
@@ -225,7 +228,7 @@ async function showAsset(id) {
   const count = state.variants ? Math.max(1, a.variants ?? 1) : 1;
   let x = 0, first = null;
   for (let v = 0; v < count; v++) {
-    const obj = await buildAsset(a, { seed: 1 + v, variant: v });
+    const obj = await buildAsset(a, { variant: v });
     const w = Math.max(stats(obj).size[0], 0.5);
     obj.position.x = x + w / 2; x += w * 1.3;
     content.add(obj);
@@ -246,13 +249,7 @@ async function showScene() {
   if (g) addGround(g.size ?? 80, g.color ?? '#6f7f55', false);
   for (const inst of sceneDef.instances || []) {
     const a = assetById(inst.asset);
-    if (!a) { errors.push(`scene.json: unknown asset ${inst.asset}`); continue; }
-    const obj = await buildAsset(a, { seed: inst.seed ?? 1, variant: inst.variant ?? 0 });
-    obj.position.fromArray(inst.pos ?? [0, 0, 0]);
-    obj.rotation.y = THREE.MathUtils.degToRad(inst.rotY ?? 0);
-    const sc = inst.scale ?? 1;
-    Array.isArray(sc) ? obj.scale.fromArray(sc) : obj.scale.setScalar(sc);
-    content.add(obj);
+    content.add(place(await buildAsset(a, inst), inst));
   }
   const c = sceneDef.camera || {};
   camera.fov = c.fov ?? 40;
@@ -296,6 +293,7 @@ function syncUI() {
 let pendingView = Promise.resolve();
 let viewRequest = 0;
 function show() {
+  $('expOne').disabled = $('expAll').disabled = true;
   const request = ++viewRequest;
   window.__ready = false;
   pendingView = pendingView.catch(() => {}).then(() => {
@@ -307,12 +305,16 @@ function show() {
 
 async function renderView(request) {
   errors.length = 0;
+  if (reloadError) errors.push(reloadError);
   resize();
   if (state.mode === 'scene') await showScene();
   else if (state.mode === 'asset' && state.id) await showAsset(state.id);
   else { state.mode = 'gallery'; await showGallery(); }
+  if (request !== viewRequest) return;
   applyViewOptions();
   syncUI();
+  $('expOne').disabled = !current || errors.length > 0;
+  $('expAll').disabled = errors.length > 0;
   renderer.render(scene, camera);
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (request === viewRequest) window.__ready = true;
@@ -328,6 +330,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 async function exportGLB(obj, name) {
+  if (errors.length) { syncUI(); return; }
   const clone = obj.clone(true);
   clone.position.set(0, 0, 0);
   const buf = await new GLTFExporter().parseAsync(clone, { binary: true, onlyVisible: true });
@@ -339,7 +342,7 @@ async function boot() {
   try {
     manifest = await loadJSON('assets.json');
     manifest.assets ||= [];
-    sceneDef = INSPECT ? { instances: [] } : await loadSceneDefinition();
+    sceneDef = INSPECT ? { instances: [] } : await loadSceneDefinition(manifest);
   } catch (e) {
     errors.push(e.message);
     $('errors').textContent = e.message;
@@ -365,17 +368,21 @@ async function boot() {
   document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { state.mode = b.dataset.mode; show(); }));
   $('rebuild').onclick = async () => {
     try {
-      const [nextManifest, nextScene] = await Promise.all([loadJSON('assets.json'), loadSceneDefinition()]);
+      const nextManifest = await loadJSON('assets.json');
+      nextManifest.assets ||= [];
+      const nextScene = await loadSceneDefinition(nextManifest);
       manifest = nextManifest;
-      manifest.assets ||= [];
       sceneDef = nextScene;
       state.stamp = Date.now();
       setupLights();
+      reloadError = '';
       await show();
     } catch (e) {
+      $('expOne').disabled = $('expAll').disabled = true;
+      reloadError = e.message;
       errors.length = 0;
-      errors.push(e.message);
-      $('errors').textContent = e.message;
+      errors.push(reloadError);
+      $('errors').textContent = reloadError;
     }
   };
   $('opacity').oninput = (e) => { state.overlay = +e.target.value; $('overlay').style.opacity = state.overlay; };
