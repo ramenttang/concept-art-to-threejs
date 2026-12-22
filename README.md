@@ -83,6 +83,14 @@ node tools/export_glb.mjs --scene --variants
 
 The checker tests the data contract, pivot, dimensions, triangle budget and determinism. It does not make art judgments or prove that meshes cannot intersect. [Detailed checklist](concept-art-to-threejs/references/review-checklist.md)
 
+## Optional local review
+
+The CLI works without the interface. Use `node tools/check.mjs --brief` for a short report or add `--spatial` for possible bounds overlaps, explicit ground heights and keep-clear boxes. These are hints, not collision tests. Missing seeds now default to `variant + 1`; set `seed: 1` explicitly to preserve the previous scene default. Reserve `scene` and generated variant names for exports.
+
+For interactive review, run `node tools/serve.mjs` and click **Review**. Pick a model in the scene or select it by name. **Pin current** keeps a snapshot in this tab while you adjust style or use **Rebuild** after editing. Compare side by side or with a wipe, then click the current model to attach a local point. Download `review.json` to share a decision manually. Preview settings affect the current GLB download, not project files. No AI service runs in the viewer.
+
+[Modeling recipes](concept-art-to-threejs/references/forms.md) · [Review notes (Korean)](concept-art-to-threejs/references/review.md)
+
 ## Limits and attribution
 
 This is a **background modeling** workflow, not an image-to-mesh tool, character rigger, existing-GLB editor, FBX converter or game-engine integration. Viewer lighting and overlay effects do not automatically carry into exported GLBs. Inspect results in the target engine when needed; do not treat a browser preview as an engine test.

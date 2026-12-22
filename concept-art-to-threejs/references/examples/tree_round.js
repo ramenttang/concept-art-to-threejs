@@ -1,8 +1,10 @@
-import { rng, materials, group, part, cyl, blob, tube, finalize } from '../lib/kit.js';
+import { rng, modeling, group, part, blob, tube, finalize } from '../lib/kit.js';
+
+export const styleControls = { radialSegments: 8 };
 
 export function build({ seed = 1, variant = 0, palette = {}, style = {} } = {}) {
   const r = rng(seed);
-  const M = materials(style);
+  const { M, cyl } = modeling({ ...style, geometry: { ...styleControls, ...style.geometry } });
   const bark = M(palette.bark ?? '#6b4a32');
   const leaf = M(palette.leaf ?? '#5f9a4a');
   const leafLight = M(palette.leafLight ?? '#7fb85a');
@@ -10,7 +12,7 @@ export function build({ seed = 1, variant = 0, palette = {}, style = {} } = {}) 
   const root = group('tree_round');
   const trunkH = r.vary(2.4, 0.15);
   const lean = r.range(-0.12, 0.12);
-  part(root, cyl(0.16, 0.26, trunkH, 8), bark, 'trunk', { rot: [0, 0, lean] });
+  part(root, cyl(0.16, 0.26, trunkH), bark, 'trunk', { rot: [0, 0, lean] });
 
   // one branch
   const bx = Math.sin(-lean) * trunkH;

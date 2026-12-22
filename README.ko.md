@@ -65,6 +65,16 @@ node tools/export_glb.mjs --scene --variants
 
 형태만 바꾸면 원화나 승인판의 색을 유지합니다. 플레이 크기에서 읽히는 비례·실루엣과 사물 고유의 구조를 같이 확인하고, 바닥 연결형처럼 변경하지 않은 에셋은 이유를 적습니다. 검사기가 에셋 계약·크기·피벗·삼각형 예산·결정성을 확인하지만, 미술 판단이나 전체 무교차를 자동으로 보장하진 않아요. [상세 검수 기준](concept-art-to-threejs/references/review-checklist.md)
 
+## 선택 기능: 로컬 검수
+
+뷰어 없이도 기존 CLI를 쓸 수 있습니다. `node tools/check.mjs --brief`는 요약과 문제만, `--spatial`은 경계 상자 겹침·지정한 지면과의 높이 차이·비워 둘 영역을 추가로 확인합니다. 실제 메시 충돌 판정은 아닙니다. [장면 설정](concept-art-to-threejs/references/manifest-schema.md)
+
+기존 장면의 변형 모양을 유지하려면 생략했던 seed를 `1`로 명시하세요. 새 기본값은 단독 검수와 같은 `variant + 1`입니다. `scene`과 자동 생성되는 변형 이름은 내보내기용으로 비워 두세요.
+
+직접 보려면 `node tools/serve.mjs`로 뷰어를 열고 **Review**를 누르세요. 씬에서 모델을 선택하고 **Pin current**로 고정한 다음, 스타일을 조절하거나 코드 수정 후 **Rebuild**로 비교합니다. 모델에서 지점을 찍고 의견을 `review.json`으로 내려받아 필요한 경우에만 에이전트에게 전달하세요. 미리보기는 현재 GLB 다운로드에 반영되지만 소스 파일을 수정하거나 AI를 호출하지 않습니다.
+
+[추가 모델링 함수](concept-art-to-threejs/references/forms.md) · [검수와 피드백](concept-art-to-threejs/references/review.md)
+
 ## 범위와 출처
 
 캐릭터·리깅·기존 GLB 직접 편집·FBX 변환·게임 엔진 통합용은 아닙니다. 원화는 생성 프로젝트에서 기본 Git 제외 대상이고, 뷰어는 공개 서버가 아닙니다. 뷰어 조명과 효과는 GLB에서 똑같이 보장되지 않으므로 사용할 엔진에서 따로 확인하세요.

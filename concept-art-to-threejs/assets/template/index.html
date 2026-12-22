@@ -31,17 +31,59 @@
   #frame { position: relative; }
   #frame canvas { display: block; }
   #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
-  body.shot #side { display: none; }
+  body.shot #side, [hidden] { display: none !important; }
+  body:not(.shot) { height: 100dvh; }
+  #side { overflow-wrap: anywhere; }
+  #side header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  #browse, #inspector, #singleReview { display: grid; gap: 12px; min-width: 0; }
+  #side h2, #list small { color: #aab2bf; }
+  #side button.on small { color: inherit; }
+  button:disabled { opacity: .55; cursor: default; }
+  button.on, button.primary { color: white; background: #3757ce; }
+  :focus-visible { outline: 2px solid #a8c9ff; outline-offset: 2px; }
+  #side section { min-width: 0; }
+  #side select, #side textarea, input[type=number] {
+    background: #101215; border: 1px solid #454c57; padding: 6px; border-radius: 4px;
+    width: 100%; min-width: 0; color: inherit; font: inherit;
+  }
+  #side textarea { resize: vertical; }
+  #inspector label > select { flex: 1; }
+  #inspector label { overflow-wrap: normal; }
+  #pointMarker { position: absolute; width: 13px; height: 13px; border-radius: 50%; background: #ffce67; border: 2px solid #182039; box-shadow: 0 0 0 2px white; pointer-events: none; transform: translate(-50%, -50%); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .pair label, #tuning label { display: block; min-width: 0; }
+  .decision { margin: 7px 0; }
+  #inspector output { float: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; margin: 5px 0; accent-color: #91b5fa; }
+  #inspector section { padding-top: 11px; border-top: 1px solid #343942; }
+  #inspector p { margin: 5px 0; color: #b6bfcc; white-space: pre-line; }
+  #validation { white-space: pre-line; color: #a5dec0; }
+  #validation.warn { color: #ffce8b; }
+  #validation.fail { color: #ff9999; }
+  #cameraBar, #compareLabels { position: absolute; left: 0; right: 0; display: flex; pointer-events: none; justify-content: center; }
+  #cameraBar { bottom: 14px; }
+  #cameraBar button { pointer-events: auto; border-radius: 0; }
+  #cameraBar button:first-child { border-radius: 5px 0 0 5px; }
+  #cameraBar button:last-child { border-radius: 0 5px 5px 0; }
+  #compareLabels { top: 12px; justify-content: space-around; }
+  #compareLabels span { background: #15171ae8; padding: 4px 10px; border-radius: 4px; }
+  #divider { position: absolute; top: 0; bottom: 0; width: 2px; background: #f4f6f9; pointer-events: none; }
+  @media (max-width: 720px) {
+    body:not(.shot) { flex-direction: column-reverse; }
+    #side { width: 100%; height: 46%; border-top: 1px solid #3b4149; }
+    #cameraBar button { padding-inline: 6px; }
+  }
 </style>
 </head>
 <body>
 <aside id="side">
-  <h1 id="title">Concept → 3D</h1>
+  <header><h1 id="title">Concept → 3D</h1><button id="reviewToggle" aria-pressed="false">Review</button></header>
   <div class="row">
     <button data-mode="gallery">Gallery</button>
     <button data-mode="scene">Scene</button>
     <button id="rebuild" title="Re-import modules after editing">Rebuild</button>
   </div>
+  <div id="browse">
   <section><h2>Assets</h2><div id="list"></div></section>
   <section id="sceneCtl"><h2>Reference overlay</h2>
     <input id="opacity" type="range" min="0" max="1" step="0.05" value="0" style="width:100%">
@@ -52,13 +94,64 @@
     <label><input type="checkbox" id="optWire"> wireframe</label>
     <label><input type="checkbox" id="optVariants"> show variants</label>
   </section>
+  </div>
+  <div id="inspector" hidden>
+    <label>Asset <select id="reviewAsset"></select></label>
+    <p id="pickHint">Select a model in the view or choose an asset.</p>
+    <div id="singleReview" hidden>
+      <div class="pair">
+        <label>Variant<select id="variant"></select></label>
+        <label>Seed<input id="seed" type="number" step="1" required></label>
+      </div>
+      <p id="origin"></p>
+      <section>
+        <h2>Geometry</h2>
+        <div id="validation" role="status"></div>
+        <p id="metrics"></p>
+      </section>
+      <section>
+        <h2>Compare</h2>
+        <div class="row">
+          <button id="pin">Pin current</button>
+          <button id="unpin" hidden>Clear pin</button>
+          <label><input id="clay" type="checkbox">Clay</label>
+        </div>
+        <div id="comparison" hidden>
+          <label>View<select id="compareMode"><option value="split">Side by side</option><option value="wipe">Wipe</option><option value="off">Current only</option></select></label>
+          <input type="range" id="wipe" aria-label="Wipe position" min="0" max="100" value="50" hidden>
+          <p id="delta"></p>
+        </div>
+      </section>
+      <section>
+        <h2>Style preview</h2>
+        <div id="tuning"></div>
+        <button id="resetStyle">Reset style</button>
+      </section>
+      <section>
+        <h2>Feedback</h2>
+        <p id="anchor">Click a part to attach a point, or review the whole asset.</p>
+        <button id="clearPoint" hidden>Clear point</button>
+        <textarea id="feedback" aria-label="Review note" rows="2" placeholder="What should change?"></textarea>
+        <label class="decision">Decision<select id="decision"><option value="revision_requested">Request changes</option><option value="approved">Approve current</option></select></label>
+        <button class="primary" id="saveReview">Download review.json</button>
+        <p id="reviewMessage" role="status"></p>
+      </section>
+    </div>
+  </div>
   <section><h2>Export</h2>
     <div class="row"><button id="expOne">GLB (current)</button><button id="expAll">GLB (all assets)</button><button id="png">PNG</button></div>
   </section>
-  <section><h2>Info</h2><div id="info">—</div></section>
+  <section id="infoSection"><h2>Info</h2><div id="info">—</div></section>
   <div id="errors"></div>
 </aside>
-<main id="stage"><div id="frame"><canvas id="c"></canvas><img id="overlay" alt=""></div></main>
+<main id="stage"><div id="frame"><canvas id="c"></canvas><img id="overlay" alt="">
+  <div id="compareLabels" hidden><span>Pinned</span><span>Current</span></div>
+  <div id="divider" hidden></div>
+  <div id="pointMarker" hidden></div>
+  <div id="cameraBar" hidden>
+    <button data-cam="3q">3D</button><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="back">Back</button><button data-cam="top">Top</button><button data-cam="bottom">Below</button>
+  </div>
+</div></main>
 <script type="module" src="./src/viewer.js"></script>
 </body>
 </html>

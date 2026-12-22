@@ -72,7 +72,7 @@ async function shot(query, file) {
 async function commonFrame(a, count) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < count; v++) {
-    const box = stats(await buildAsset(manifest, a, { seed: 1 + v, variant: v }));
+    const box = stats(await buildAsset(manifest, a, { variant: v }));
     if (!box.triangles || ![...box.min, ...box.max].every(Number.isFinite)) throw new Error('invalid inspection bounds');
     for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], box.min[i]); max[i] = Math.max(max[i], box.max[i]); }
   }

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { reliability, testFailedReload } from './reliability.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, cp, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { forms } from './forms.mjs';
+import { review, translation } from './review.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const skillFile = 'concept-art-to-threejs';
@@ -105,6 +108,7 @@ try {
   }
   console.log('PASS: npm ci, palette, 5 examples, 11 GLBs reloaded');
 
+  await reliability({ project, cmd, manifest, layout, exports, glbMeta });
   await unlink(layoutFile);
   assert.match(cmd('check'), /Result: OK/);
   await writeFile(layoutFile, '{ broken');
@@ -131,6 +135,8 @@ try {
   manifest.assets[0] = { id: testId, dims: dims[testId][0], triBudget: dims[testId][1], variants: 2 };
   await saveManifest();
   console.log('PASS: absent and malformed scene distinguished; nondeterministic color, transform and vertices, and oversized/overbudget variants rejected');
+
+  await forms({ project, manifest, saveManifest, cmd, glbMeta });
 
   if (wantsBrowser) {
     cmd('shots', ['--inspect', '--id', 'barrel', '--width', '280', '--height', '220']);
@@ -160,7 +166,9 @@ try {
       const path = await (await download).path();
       const json = await glbMeta(await readFile(path));
       const rootNode = json.nodes[json.scenes[0].nodes[0]];
-      assert.ok((rootNode.translation ?? [0, 0, 0]).every((n) => Math.abs(n) < 1e-5), 'Gallery offset survived Scene switch');
+      assert.ok(translation(rootNode).every((n) => Math.abs(n) < 1e-5), 'Gallery offset survived Scene switch');
+      await testFailedReload(page, layoutFile, layout);
+      await review({ page, project, layout, glbMeta });
       assert.deepEqual(await page.evaluate(() => window.__errors), []);
       assert.deepEqual(errors, []);
     } finally {

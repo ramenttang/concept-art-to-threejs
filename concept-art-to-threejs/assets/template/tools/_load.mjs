@@ -2,7 +2,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseScene } from '../src/lib/scene-definition.js';
+import { parseScene, buildOptions } from '../src/lib/scene-definition.js';
 
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -23,7 +23,7 @@ export async function loadManifest() {
   return m;
 }
 
-export async function loadScene() {
+export async function loadScene(manifest) {
   let text;
   try {
     text = await readFile(join(ROOT, 'scene.json'), 'utf8');
@@ -31,7 +31,7 @@ export async function loadScene() {
     if (e.code === 'ENOENT') return { instances: [] };
     throw new Error(`scene.json: ${e.message}`, { cause: e });
   }
-  try { return parseScene(text.replace(/^\uFEFF/, '')); }
+  try { return parseScene(text.replace(/^\uFEFF/, ''), manifest); }
   catch (e) { throw new Error(`scene.json: ${e.message}`, { cause: e }); }
 }
 
@@ -44,7 +44,9 @@ export async function listAssetFiles() {
 
 let stamp = 0;
 /** Build one asset. fresh=true re-imports the module (bypasses the ESM cache). */
-export async function buildAsset(manifest, asset, { seed = 1, variant = 0, fresh = false } = {}) {
+export async function buildAsset(manifest, asset, options = {}) {
+  const { seed, variant } = buildOptions(asset, options);
+  const { fresh = false } = options;
   const path = asset.module || `src/assets/${asset.id}.js`;
   const url = pathToFileURL(join(ROOT, path)).href + (fresh ? `?v=${++stamp}` : '');
   const mod = await import(url);
